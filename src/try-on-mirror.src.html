@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Virtual try-on mirror</title>
+<meta name="claude:search" content="A live virtual try-on mirror. Webcam body tracking fits a striped 3D T-shirt model onto your body in a mirrored view, measures your shoulders, chest, waist and hips, and keeps the shirt on you as you turn, raise your arms, walk or crouch. A built-in mannequin shows it without a camera.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0e10;--panel:#14191c;--line:#262f35;--ink:#eef2f1;--mute:#9aa8ab;--acc:#e8edf0;--acc2:#5fd0c0}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Outfit,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;padding:14px 20px 10px}
+h1{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:0;font-weight:700}
+header p{margin:0;color:var(--mute)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px;padding:0 20px 20px;align-items:start}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+#stage{position:relative;display:flex;justify-content:center;align-items:center;background:linear-gradient(#dfe6ea,#c3ccd2 70%,#aab4bb);border-radius:14px;overflow:hidden;height:min(82vh,880px);min-height:360px}
+#frame{position:relative;aspect-ratio:16/9;max-width:100%;max-height:100%;width:100%}
+#frame.tall,#aiFrame.tall{width:auto;height:100%}
+#aiFrame{max-width:100%;max-height:100%;width:100%}
+#vid,#gl{position:absolute;inset:0;width:100%;height:100%}
+#vid{transform:scaleX(-1);object-fit:fill;display:none}
+#aiFrame{position:relative;aspect-ratio:16/9;display:none;background:#0b0f11}
+#aiVid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#aiFrame .tag,#frame .tag{position:absolute;right:12px;bottom:12px;background:#0b0f11cc;color:#fff;font-size:13px;padding:3px 10px;border-radius:99px;display:none}
+#stage.both .tag{display:block}
+#aiState{position:absolute;inset:0;display:grid;place-items:center;color:#dfe7e6;font-size:15px;text-align:center;padding:20px}
+#stage.both{gap:12px;padding:0 12px}
+#aiBox{display:none}#aiBox.on{display:block}#g3dBox{display:none}#g3dBox.on{display:block}#frame.drop{outline:3px dashed var(--acc2);outline-offset:-6px}#g3dState{font-size:13px;color:var(--mute);margin:6px 0 0}
+#aiKey{width:100%;font:inherit;font-size:16px;min-height:44px;margin-top:8px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:#0f1417;color:var(--ink)}
+#aiPrompt{width:100%;font:inherit;font-size:15px;min-height:70px;margin-top:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#0f1417;color:var(--ink);resize:vertical}
+#aiCost{font-size:14px;color:var(--mute);margin:8px 0 0}
+#hud{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+#hud span{background:#0b0f11cc;border:1px solid #ffffff1f;padding:3px 10px;border-radius:99px;font-size:13px;color:#dfe7e6}
+#hud .live{color:var(--acc2)}
+#msg{position:absolute;left:50%;top:56px;transform:translateX(-50%);max-width:min(560px,92%);background:#0b0f11e6;border:1px solid #ffffff26;padding:10px 14px;border-radius:12px;font-size:15px;text-align:center;display:none}
+#bar{height:4px;background:#ffffff22;border-radius:4px;margin-top:8px;display:none}#bar i{display:block;height:100%;width:0;background:var(--acc2);border-radius:4px}
+#rail{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px;max-height:calc(100% - 24px);overflow-y:auto;background:#0b0f11b3;padding:8px;border-radius:14px;border:1px solid #ffffff1f}
+#rail button{width:64px;height:64px;padding:4px;border-radius:10px;background:#ffffff14;display:grid;place-items:center}
+#rail img{width:100%;height:100%;object-fit:contain}
+#rail span{font-size:12px;color:var(--mute)}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px 16px 16px}
+aside h2{font-size:13px;font-weight:600;color:var(--mute);margin:14px 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:15px;color:var(--ink);background:#1d252a;border:1px solid var(--line);border-radius:10px;padding:0 12px;min-height:44px;cursor:pointer}
+button:hover{border-color:#3d4f58}
+button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+button[aria-pressed=true]{background:var(--acc);color:#101417;border-color:var(--acc);font-weight:600}
+#rail button[aria-pressed=true]{background:#ffffff;outline:2px solid var(--acc2)}
+.wide{width:100%;margin-top:8px;background:#203038}
+#meas{font-size:14px;color:var(--mute);margin:10px 0 0}
+#meas b{color:var(--ink);font-weight:500}
+.note{font-size:13px;color:var(--mute);margin:14px 0 0}
+input[type=file]{display:none}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header><h1>Try-on mirror</h1><p>Your T-shirt, or your own 3D garments, fitted to your body live</p></header>
+<main>
+<section id="stage">
+ <div id="frame"><video id="vid" playsinline muted loop></video><canvas id="gl"></canvas><span class="tag">3D model</span>
+  <div id="hud"><span id="hStatus" class="live">Mannequin</span><span id="hDist">–</span><span id="hFps">– fps</span><span id="hTrack">–</span></div>
+  <div id="msg"><span id="msgT"></span><div id="bar"><i></i></div></div>
+ </div>
+ <div id="aiFrame"><video id="aiVid" playsinline autoplay muted></video><div id="aiState">AI try-on is off</div><span class="tag">AI video model</span></div>
+ <div id="railWrap" style="display:contents">
+  <div id="rail"><button id="gShirt" aria-pressed="true" aria-label="Striped T-shirt"><img id="thumb" alt=""></button><button id="g3D" aria-label="Add your own 3D garment"><span>+ 3D</span></button><button id="gPhoto" aria-label="Add a garment photo"><span>+ Photo</span></button><button id="gNone" aria-pressed="false"><span>None</span></button></div>
+ </div>
+</section>
+<aside>
+ <h2>Who's wearing it</h2>
+ <div class="row" id="gMode">
+  <button data-v="mannequin">Mannequin</button><button data-v="camera">Camera</button><button data-v="video">Video clip</button>
+ </div>
+ <input type="file" id="file" accept="video/*">
+ <h2>Look</h2>
+ <div class="row" id="gLook">
+  <button data-v="3d">3D</button><button data-v="ai">AI realistic</button><button data-v="both">Side by side</button>
+ </div>
+ <div id="aiBox">
+  <p class="note" id="aiInfo">AI realistic runs a live video try-on model (Decart Lucy VTON) on your camera feed. It redraws your real body wearing the garment, with real folds and lighting, at about 30 fps. It costs about $0.02 per second while it runs and needs a Decart API key.</p>
+  <input id="aiKey" type="password" autocomplete="off" placeholder="Decart API key (not needed with server.mjs)" aria-label="Decart API key">
+  <textarea id="aiPrompt" aria-label="Describe the garment"></textarea>
+  <div class="row" style="margin-top:8px"><button id="aiStart">Start AI</button><button id="aiStop">Stop</button></div>
+  <p id="aiCost"></p>
+ </div>
+ <input type="file" id="gFile" accept="image/*">
+ <input type="file" id="g3dFile" multiple accept=".glb,.gltf,.bin,.fbx,.obj,.mtl,.zip,.png,.jpg,.jpeg,.webp,.tga">
+ <h2>Your 3D garments</h2>
+ <p class="note">Press <b>+ 3D</b> in the garment rail, or drop files on the mirror, to add your own top: T-shirts, shirts, polos, hoodies, jackets. GLB is easiest. For FBX or OBJ, pick the model and its texture images together, or one .zip with everything. It works best when the garment is modelled on a standing body with the arms out (T-pose or A-pose). Added garments stay saved in this browser.</p>
+ <div id="g3dBox">
+  <p id="g3dName" style="margin:0;font-weight:600"></p>
+  <div class="row" style="margin-top:8px"><button id="g3dTurn">Turn around</button><button id="g3dFlip">Upside down</button><button id="g3dDel">Remove</button></div>
+ </div>
+ <p id="g3dState"></p>
+ <h2>Fit</h2>
+ <div class="row" id="gFit">
+  <button data-v="slim">Slim</button><button data-v="regular">Regular</button><button data-v="loose">Loose</button>
+ </div>
+ <h2>Your measurements</h2>
+ <p id="meas">Not measured yet</p>
+ <button class="wide" id="recal">Measure me again</button>
+ <div class="row" style="margin-top:8px"><button id="tBones" aria-pressed="false">Show skeleton</button></div>
+ <p class="note">Open this page as a file in Chrome or Edge and press Camera. Stand 2 to 3 metres back so the camera sees you from head to hips or further, face it with your arms a little away from your sides, and hold still for two seconds while it measures you. Then turn, raise your arms, walk or crouch. Inside the Claude preview the camera is blocked, so only the mannequin runs there.</p>
+</aside>
+</main>
+
+<script>/*SHIRT_DATA*/</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+{
+const $ = id => document.getElementById(id);
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const MP_VER = '0.10.21';
+const VFOV = 43 * Math.PI / 180;
+const S = { mode: 'mannequin', fit: 'regular', bones: false, wear: true, look: '3d', garment: 'shirt' };
+const EASE = { slim: .004, regular: .018, loose: .04 };
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+const mid = (a, b) => a.clone().add(b).multiplyScalar(.5);
+const lerp = (a, b, t) => a + (b - a) * t;
+const pw = (k, t) => { if (t <= k[0][0]) return k[0][1]; for (let i = 1; i < k.length; i++) if (t <= k[i][0]) { const [t0, v0] = k[i - 1], [t1, v1] = k[i]; return v0 + (v1 - v0) * (t - t0) / (t1 - t0); } return k[k.length - 1][1]; };
+
+/* ---------------- smoothing ---------------- */
+class OneEuro {
+  constructor(mc, b, dc = 1) { this.mc = mc; this.b = b; this.dc = dc; this.x = null; this.dx = 0; }
+  a(c, dt) { const r = 2 * Math.PI * c * dt; return r / (r + 1); }
+  f(x, dt) {
+    if (this.x === null) { this.x = x; return x; }
+    const dx = (x - this.x) / dt; this.dx += this.a(this.dc, dt) * (dx - this.dx);
+    this.x += this.a(this.mc + this.b * Math.abs(this.dx), dt) * (x - this.x); return this.x;
+  }
+  reset() { this.x = null; this.dx = 0; }
+}
+const fXY = Array.from({ length: 33 * 2 }, () => new OneEuro(.5, 9));
+const fZ = Array.from({ length: 33 }, () => new OneEuro(.3, 1.5));
+const fS = new OneEuro(.12, .2);
+function resetFilters() { fXY.forEach(f => f.reset()); fZ.forEach(f => f.reset()); fS.reset(); }
+
+/* ---------------- mannequin ---------------- */
+function rotY(p, a) { const c = Math.cos(a), s = Math.sin(a); return V(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); }
+function rotX(p, a) { const c = Math.cos(a), s = Math.sin(a); return V(p.x, p.y * c - p.z * s, p.y * s + p.z * c); }
+function rotZ(p, a) { const c = Math.cos(a), s = Math.sin(a); return V(p.x * c - p.y * s, p.x * s + p.y * c, p.z); }
+function makePose(o) {
+  const P = Array.from({ length: 33 }, () => V());
+  const up = p => rotZ(p, o.lean);
+  const shL = up(V(-.185, .52, 0)), shR = up(V(.185, .52, 0));
+  const arm = (sh, side, abd, fwd, bend) => {
+    let d = V(side * Math.sin(abd), -Math.cos(abd), 0); d = rotX(d, -fwd).normalize();
+    const el = sh.clone().addScaledVector(d, .29);
+    const d2 = d.clone().lerp(V(-side * .25, .9, .45).normalize(), bend).normalize();
+    const wr = el.clone().addScaledVector(d2, .26);
+    return [el, wr, wr.clone().addScaledVector(d2, .07)];
+  };
+  const [elL, wrL, haL] = arm(shL, -1, o.abdL, o.fwdL, o.bendL), [elR, wrR, haR] = arm(shR, 1, o.abdR, o.fwdR, o.bendR);
+  const hipL = V(-.115, 0, 0), hipR = V(.115, 0, 0);
+  const leg = (hip, st) => { const k = hip.clone().add(rotX(V(0, -.44, 0), st)); return [k, k.clone().add(rotX(V(0, -.42, 0), st - Math.max(0, st) * 1.4))]; };
+  const [knL, anL] = leg(hipL, o.stride), [knR, anR] = leg(hipR, -o.stride);
+  const set = (i, p) => P[i].copy(p);
+  set(0, up(V(0, .70, .09))); for (const i of [1, 2, 3]) set(i, up(V(-.035, .72, .07))); for (const i of [4, 5, 6]) set(i, up(V(.035, .72, .07)));
+  set(7, up(V(-.075, .69, 0))); set(8, up(V(.075, .69, 0))); set(9, up(V(-.02, .65, .08))); set(10, up(V(.02, .65, .08)));
+  set(11, shL); set(12, shR); set(13, elL); set(14, elR); set(15, wrL); set(16, wrR);
+  for (const i of [17, 19, 21]) set(i, haL); for (const i of [18, 20, 22]) set(i, haR);
+  set(23, hipL); set(24, hipR); set(25, knL); set(26, knR); set(27, anL); set(28, anR);
+  set(29, anL); set(30, anR); set(31, anL.clone().add(V(0, -.04, .12))); set(32, anR.clone().add(V(0, -.04, .12)));
+  for (const p of P) { p.copy(rotY(p, o.yaw)); p.add(o.pos); }
+  return P;
+}
+// The mannequin acts out the moves from the reference: idle, turn to the side and back, arms up, crouch, walk.
+function mannequinPose(T) {
+  const t = T % 24, seg = (a, b) => smooth((t - a) / 1.2) * (1 - smooth((t - b) / 1.2));
+  const turn = seg(4, 13) * Math.PI / 2 + seg(7.5, 12) * Math.PI / 2, armsUp = seg(14, 17), crouch = seg(18, 20.5);
+  const o = {
+    lean: .04 * Math.sin(T * .9),
+    abdL: .25 + .2 * (.5 + .5 * Math.sin(T * .7)) + armsUp * 1.15, fwdL: .25 * Math.sin(T * .8) * (1 - armsUp), bendL: .15 + .2 * (.5 + .5 * Math.sin(T * .6)) + armsUp * .2,
+    abdR: .2 + .25 * (.5 + .5 * Math.sin(T * .55 + 2)) + armsUp * 1.15, fwdR: .35 * Math.sin(T * 1.1) * (1 - armsUp) + crouch * .9, bendR: .3 + .2 * Math.sin(T * .9),
+    stride: .2 * Math.sin(T * 2.4) * seg(0.2, 3.5), yaw: .25 * Math.sin(T * .35) * (1 - turn / Math.PI) + turn,
+    pos: V(.35 * Math.sin(T * .27), -crouch * .2, 0),
+  };
+  o.fwdL += crouch * .9;
+  const P = makePose(o);
+  if (crouch > 0) for (const i of [25, 26]) P[i].add(rotY(V(0, .08 * crouch, .22 * crouch), o.yaw));
+  let d = 2.5 + .5 * Math.sin(T * .19);
+  const ov = window.__mq;   // test hook: fixed distance and pose
+  if (ov) { d = ov.d; const Q = makePose({ lean: 0, abdL: ov.abd ?? .12, abdR: ov.abd ?? .12, fwdL: 0, fwdR: 0, bendL: .1, bendR: .1, stride: 0, yaw: ov.yaw ?? 0, pos: V(0, ov.y ?? 0, 0) }); return { P: Q, s: 1 / (2 * d * Math.tan(VFOV / 2)), vis: true }; }
+  return { P, s: 1 / (2 * d * Math.tan(VFOV / 2)), vis: true };
+}
+const CAL_MANNEQUIN = { sh: .235, chest: .175, waist: .155, hip: .185, measured: true };
+
+/* ---------------- MediaPipe -> scene ---------------- */
+function fromMediaPipe(lm, wl, aspect, dt) {
+  let a = 0, b = 0;
+  const inFrame = i => (lm[i].visibility ?? 1) > .5 && lm[i].x > 0 && lm[i].x < 1 && lm[i].y > 0 && lm[i].y < 1;
+  // close up the hips are guessed off-screen; scaling from them made the shirt far too big
+  const pairs = inFrame(23) && inFrame(24) ? [[11, 12], [23, 24], [11, 23], [12, 24]] : [[11, 12], [7, 8], [9, 10]];
+  for (const [i, j] of pairs) {
+    const w = Math.min(lm[i].visibility ?? 1, lm[j].visibility ?? 1) + .05;
+    a += w * Math.hypot((lm[i].x - lm[j].x) * aspect, lm[i].y - lm[j].y);
+    b += w * Math.hypot(wl[i].x - wl[j].x, wl[i].y - wl[j].y);
+  }
+  const s = fS.f(a / Math.max(b, 1e-4), dt);
+  const P = lm.map((p, i) => V(fXY[i * 2].f(((1 - p.x) - .5) * aspect, dt) / s, fXY[i * 2 + 1].f(.5 - p.y, dt) / s, fZ[i].f(-wl[i].z, dt)));
+  const vis = inFrame(23) && inFrame(24);
+  return { P, s, vis, nose: (lm[0].visibility ?? 0) > .9, seen: lm.map((_, i) => inFrame(i)) };
+}
+
+/* ---------------- body model ---------------- */
+let CAL = null;
+function defaultCal(shW) { const sh = shW * .5 + .03; return { sh, chest: sh * .74, waist: sh * .68, hip: sh * .76, measured: false }; }
+// Shoulder width is re-measured from the silhouette every few frames (works close up, where only the shoulders are visible);
+// chest, waist and hips keep the proportions from the calibration, or typical ones.
+let liveSh = [], liveShV = 0;
+function currentCal(P) {
+  const shW = clamp(P[11].distanceTo(P[12]), .26, .46);
+  const base = CAL && CAL.measured ? CAL : defaultCal(shW);
+  if (!liveShV) return base;
+  const k = liveShV / base.sh;
+  return { sh: liveShV, chest: base.chest * k, waist: base.waist * k, hip: base.hip * k, measured: base.measured };
+}
+function liveShoulder(mask, B, s) {
+  if (Math.abs(B.Rs.z) > .3) return;
+  const m = measureFrame(mask, mask.W, mask.H, B, s, true);
+  if (!Number.isFinite(m.sh)) return;
+  const shW = clamp(B.P[11].distanceTo(B.P[12]), .26, .46);
+  liveSh.push(clamp(m.sh, shW * .5 + .005, shW * .5 + .07)); if (liveSh.length > 9) liveSh.shift();
+  const v = median(liveSh); liveShV = liveShV ? liveShV + (v - liveShV) * .3 : v;
+}
+function bodyW(C, h) { return pw([[-.1, C.chest * .86], [0, C.chest * .93], [.3, C.chest], [.62, C.waist], [1, C.hip], [1.2, C.hip * .94]], h); }
+function bodyD(C, h) { return pw([[0, C.chest * .6], [.3, C.chest * .68], [.62, C.waist * .76], [1, C.hip * .74]], h); }
+
+function buildBody(P, C, hipsSeen, noseSeen) {
+  const shL = P[11], shR = P[12], hL = P[23], hR = P[24];
+  const neck = mid(shL, shR); let pelvis = mid(hL, hR);
+  const shW = clamp(shL.distanceTo(shR), .26, .46), hipW = clamp(hL.distanceTo(hR), .16, .34);
+  const U = neck.clone().sub(pelvis); let L = U.length(); U.normalize();
+  // when the hips are out of frame the tracker guesses them: use a typical torso length instead
+  L = hipsSeen ? clamp(L, shW * 1.2, shW * 1.75) : shW * 1.45;
+  pelvis = neck.clone().addScaledVector(U, -L);
+  const axes = (a, b) => { const r = b.clone().sub(a); r.z *= .7; r.addScaledVector(U, -r.dot(U)).normalize(); return [r, V().crossVectors(r, U).normalize()]; };
+  const [Rs, Fs] = axes(shL, shR), [Rh, Fh] = axes(hL, hR);
+  // sanity check on front/back: a clearly visible nose must be in front of the ears
+  if (noseSeen && P[0].clone().sub(mid(P[7], P[8])).dot(Fs) < -.03) for (const v of [Rs, Fs, Rh, Fh]) v.negate();
+  C = C || defaultCal(shW);
+  const ear = mid(P[7], P[8]), head = ear.clone().lerp(P[0], .3).addScaledVector(U, .03);
+  const back = V(0, 0, -.035);   // occluders sit slightly back so the shirt wins close calls
+  const caps = [
+    [P[13], P[15], .042], [P[14], P[16], .042], [hL, P[25], .075], [hR, P[26], .075], [P[25], P[27], .055], [P[26], P[28], .055],
+    [neck.clone().addScaledVector(U, -.02), head, .052], [shL, P[13], .048], [shR, P[14], .048],
+  ];
+  const sph = [[head, clamp(P[7].distanceTo(P[8]) * .72, .085, .12)], [mid(P[17], P[19]), .045], [mid(P[18], P[20]), .045], [P[15], .04], [P[16], .04], [P[13], .045], [P[14], .045], [P[25], .06], [P[26], .06], [P[27], .055], [P[28], .055], [shL, .055], [shR, .055]];
+  return { P, neck, pelvis, U, L, Rs, Fs, Rh, Fh, shW, hipW, C, caps, sph, back, hipsSeen, sc: clamp(C.sh / .235, .8, 1.25) };
+}
+const _o = V(), _r = V(), _f = V();
+function frameAt(B, h) { _o.copy(B.neck).lerp(B.pelvis, h); const k = clamp(h, 0, 1); _r.copy(B.Rs).lerp(B.Rh, k).normalize(); _f.copy(B.Fs).lerp(B.Fh, k).normalize(); }
+const se = v => Math.sign(v) * Math.abs(v) ** .8;
+function surf(B, h, th, w, d, out) { frameAt(B, h); return out.copy(_o).addScaledVector(_r, se(Math.cos(th)) * w).addScaledVector(_f, se(Math.sin(th)) * d); }
+
+/* ---------------- your T-shirt model, auto-rigged ---------------- */
+// The model (cm, y up, +z front) is split into a torso part that follows the spine and two sleeve parts that follow
+// the upper arms, blended smoothly around the armholes so the seams never open.
+const b2a = (s, T) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new T(u.buffer); };
+const HB = 96, H0 = -.35, H1 = 1.3;
+// the rig of the garment being worn; every garment builds its own with buildRig and useRig makes it current
+let curRig = null, NV = 0, G = null, vh, vxr, vzr, vw, vside, vt, va, vtn, van, vk, Wg, Dg, Zg, tgt, pos, prev, nrm, AG, rigReset = true;
+// RP rest positions in garment cm (y up, +z front), RN rest normals, RW sleeve weight 0..1,
+// G rest skeleton measured from the model: shoulder-joint line jy, hip line L below it, shoulder joints (±jx, jy, jz), sleeve axis
+function buildRig(RP, RN, RW, G) {
+  const NV = RP.length / 3, hOf = y => (G.jy - y) / G.L;
+  const vh = new Float32Array(NV), vxr = new Float32Array(NV), vzr = new Float32Array(NV), vw = new Float32Array(NV), vside = new Int8Array(NV);
+  const vt = new Float32Array(NV), va = new Float32Array(NV * 3), vtn = new Float32Array(NV * 3), van = new Float32Array(NV * 3), vk = new Float32Array(NV);
+  const Wg = new Float32Array(HB), Dg = new Float32Array(HB), Zg = new Float32Array(HB);
+  const ag = [V(...G.arm).normalize(), V(-G.arm[0], G.arm[1], G.arm[2]).normalize()];   // left (-x), right (+x)
+  const J = [V(-G.jx, G.jy, G.jz), V(G.jx, G.jy, G.jz)], A = [V(-G.armhole[0], G.armhole[1], G.armhole[2]), V(...G.armhole)];
+  const E2 = ag.map(a => V(0, 0, 1).addScaledVector(a, -a.z).normalize()), E1 = ag.map((a, k) => V().crossVectors(a, E2[k]).normalize());
+  const p = V(), n = V(), d = V();
+  for (let i = 0; i < NV; i++) {
+    p.set(RP[i * 3], RP[i * 3 + 1], RP[i * 3 + 2]); n.set(RN[i * 3], RN[i * 3 + 1], RN[i * 3 + 2]).normalize();
+    const k = p.x < 0 ? 0 : 1; vside[i] = k; vh[i] = hOf(p.y);
+    d.copy(p).sub(A[k]); const s2 = d.dot(ag[k]), r = d.addScaledVector(ag[k], -s2).length();
+    vw[i] = RW[i];   // sleeve weight, painted from the sleeve panels and blended across the armhole seam
+    d.copy(p).sub(J[k]);
+    va[i * 3] = d.dot(ag[k]); va[i * 3 + 1] = d.dot(E1[k]); va[i * 3 + 2] = d.dot(E2[k]);
+    van[i * 3] = n.dot(ag[k]); van[i * 3 + 1] = n.dot(E1[k]); van[i * 3 + 2] = n.dot(E2[k]);
+    vt[i] = smooth((va[i * 3] - 2) / 12);
+    vtn[i * 3] = n.x; vtn[i * 3 + 1] = n.y; vtn[i * 3 + 2] = n.z;
+  }
+  // centre each sleeve tube on the arm axis
+  for (let k = 0; k < 2; k++) {
+    let m1 = 0, m2 = 0, c = 0;
+    for (let i = 0; i < NV; i++) if (vside[i] === k && vw[i] > .9) { m1 += va[i * 3 + 1]; m2 += va[i * 3 + 2]; c++; }
+    if (c) { m1 /= c; m2 /= c; for (let i = 0; i < NV; i++) if (vside[i] === k) { va[i * 3 + 1] -= m1; va[i * 3 + 2] -= m2; } }
+  }
+  // torso cross-section of the garment per height (sleeves excluded)
+  const mx = new Float32Array(HB), zmin = new Float32Array(HB).fill(1e9), zmax = new Float32Array(HB).fill(-1e9);
+  for (let i = 0; i < NV; i++) { if (vw[i] > .05) continue; const b = clamp(Math.round((vh[i] - H0) / (H1 - H0) * (HB - 1)), 0, HB - 1); mx[b] = Math.max(mx[b], Math.abs(RP[i * 3])); zmin[b] = Math.min(zmin[b], RP[i * 3 + 2]); zmax[b] = Math.max(zmax[b], RP[i * 3 + 2]); }
+  for (let b = 0; b < HB; b++) if (!mx[b]) { let j = b; while (j < HB && !mx[j]) j++; if (j === HB) { j = b; while (j >= 0 && !mx[j]) j--; } mx[b] = mx[j]; zmin[b] = zmin[j]; zmax[b] = zmax[j]; }
+  for (let b = 0; b < HB; b++) { let a = 0, z0 = 0, z1 = 0, c = 0; for (let j = Math.max(0, b - 2); j <= Math.min(HB - 1, b + 2); j++) { a += mx[j]; z0 += zmin[j]; z1 += zmax[j]; c++; } Wg[b] = a / c; Dg[b] = (z1 - z0) / c / 2; Zg[b] = (z0 + z1) / c / 2; }
+  for (let i = 0; i < NV; i++) {
+    const f = clamp((vh[i] - H0) / (H1 - H0) * (HB - 1), 0, HB - 1.001), b = f | 0, t = f - b;
+    vxr[i] = RP[i * 3] / lerp(Wg[b], Wg[b + 1], t); vzr[i] = (RP[i * 3 + 2] - lerp(Zg[b], Zg[b + 1], t)) / lerp(Dg[b], Dg[b + 1], t);
+    // how freely each point may lag behind the body: the hem and sleeve ends swing a little, the shoulders never
+    vk[i] = Math.min(1 - .55 * smooth((vh[i] - .5) / .65), 1 - .35 * vw[i] * smooth((va[i * 3] - 10) / 10));
+  }
+  const AG = [V(...G.arm).normalize(), V(-G.arm[0], G.arm[1], G.arm[2]).normalize()];
+  return { NV, G, vh, vxr, vzr, vw, vside, vt, va, vtn, van, vk, Wg, Dg, Zg, AG, tgt: new Float32Array(NV * 3), pos: new Float32Array(NV * 3), prev: new Float32Array(NV * 3), nrm: new Float32Array(NV * 3) };
+}
+function useRig(R) { curRig = R; ({ NV, G, vh, vxr, vzr, vw, vside, vt, va, vtn, van, vk, Wg, Dg, Zg, AG, tgt, pos, prev, nrm } = R); rigReset = true; }
+// your striped T-shirt, built in
+const RP0 = b2a(SHIRT.pos, Float32Array), RN0 = b2a(SHIRT.nrm, Int8Array), RUV0 = b2a(SHIRT.uv, Uint16Array), RI0 = b2a(SHIRT.idx, Uint16Array);
+const shirtRig = buildRig(RP0, RN0, Float32Array.from(b2a(SHIRT.w, Uint8Array), v => v / 255), { jy: 27.5, L: 54, jx: 18.5, jz: 2, arm: [-13.5, -18, 0], armhole: [25.1, 12.6, 1.5] });
+useRig(shirtRig);
+const binH = b => H0 + (H1 - H0) * b / (HB - 1);
+const bO = new Float32Array(HB * 3), bR = new Float32Array(HB * 3), bU = new Float32Array(HB * 3), bF = new Float32Array(HB * 3), bRx = new Float32Array(HB * 3), bFz = new Float32Array(HB * 3);
+function shirtWidth(C, h, e) { return h < .2 ? lerp(C.sh + e * .5, bodyW(C, .2) + e, smooth(h / .2)) : bodyW(C, h) + e * (1 + .5 * smooth((h - .6) / .5)); }
+function shirtDepth(C, h, e) { return bodyD(C, h) + e + .004; }
+const armF = [[V(), V(), V(), V(), V()], [V(), V(), V(), V(), V()]];   // joint, axis, e1, e2, rest axis per side
+const _a = V(), _e1 = V(), _e2 = V(), body_F = V(), body_U = V();
+function fitShirt(B) {
+  const C = B.C, e = EASE[S.fit], u = V();
+  body_F.copy(B.Fs); body_U.crossVectors(B.Fs, B.Rs).normalize();
+  const ref = hb => Math.max(.02, hb);       // above the shoulder line keep the shoulder-line proportions
+  for (let b = 0; b < HB; b++) {
+    const h = binH(b), hr = ref(h); frameAt(B, h); u.crossVectors(_f, _r).normalize();
+    const kr = clamp(hr, 0, H1), fb = clamp(Math.round((kr - H0) / (H1 - H0) * (HB - 1)), 0, HB - 1);
+    const sx = shirtWidth(C, hr, e) / (Wg[fb] / 100), sz = shirtDepth(C, hr, e) / (Dg[fb] / 100);
+    const b3 = b * 3;
+    bO[b3] = _o.x; bO[b3 + 1] = _o.y; bO[b3 + 2] = _o.z;
+    bR[b3] = _r.x; bR[b3 + 1] = _r.y; bR[b3 + 2] = _r.z; bF[b3] = _f.x; bF[b3 + 1] = _f.y; bF[b3 + 2] = _f.z; bU[b3] = u.x; bU[b3 + 1] = u.y; bU[b3 + 2] = u.z;
+    const wx = Wg[b] / 100 * sx, dz = Dg[b] / 100 * sz;
+    bRx[b3] = _r.x * wx; bRx[b3 + 1] = _r.y * wx; bRx[b3 + 2] = _r.z * wx; bFz[b3] = _f.x * dz; bFz[b3 + 1] = _f.y * dz; bFz[b3 + 2] = _f.z * dz;
+  }
+  const k = .01 * B.sc, kr = .01 * B.sc * (1 + (e - .018) * 3);
+  for (let s = 0; s < 2; s++) {
+    const [J, a, e1, e2, ar] = armF[s], sh = B.P[s ? 12 : 11], el = B.P[s ? 14 : 13];
+    J.copy(sh); a.copy(el).sub(sh).normalize();
+    const g = AG[s], uu = V().crossVectors(B.Fs, B.Rs).normalize();
+    ar.copy(B.Rs).multiplyScalar(g.x).addScaledVector(uu, g.y).addScaledVector(B.Fs, g.z).normalize();
+    e2.copy(B.Fs).addScaledVector(a, -a.dot(B.Fs));
+    if (e2.length() < .35) e2.copy(B.U).multiplyScalar(-Math.sign(a.dot(B.U)) || 1).addScaledVector(a, -a.dot(B.U)).add(e2);
+    e2.normalize(); e1.crossVectors(a, e2).normalize();
+  }
+  for (let i = 0; i < NV; i++) {
+    const f = clamp((vh[i] - H0) / (H1 - H0) * (HB - 1), 0, HB - 1.001), b = f | 0, t = f - b, b3 = b * 3, c3 = b3 + 3, i3 = i * 3;
+    const xr = vxr[i], zr = vzr[i];
+    let px = 0, py = 0, pz = 0, nx = 0, ny = 0, nz = 0;
+    for (let d = 0; d < 3; d++) {
+      const O = lerp(bO[b3 + d], bO[c3 + d], t) + lerp(bRx[b3 + d], bRx[c3 + d], t) * xr + lerp(bFz[b3 + d], bFz[c3 + d], t) * zr;
+      const N = lerp(bR[b3 + d], bR[c3 + d], t) * vtn[i3] + lerp(bU[b3 + d], bU[c3 + d], t) * vtn[i3 + 1] + lerp(bF[b3 + d], bF[c3 + d], t) * vtn[i3 + 2];
+      if (d === 0) { px = O; nx = N; } else if (d === 1) { py = O; ny = N; } else { pz = O; nz = N; }
+    }
+    const w = vw[i];
+    if (w > 0) {
+      const [J, a0, , , ar] = armF[vside[i]], tt = vt[i];
+      // near the armhole the sleeve keeps its sewn-in angle to the body; toward the cuff it follows the arm
+      let qx = ar.x + (a0.x - ar.x) * tt, qy = ar.y + (a0.y - ar.y) * tt, qz = ar.z + (a0.z - ar.z) * tt; const ql = Math.hypot(qx, qy, qz) || 1; qx /= ql; qy /= ql; qz /= ql;
+      const a = _a.set(qx, qy, qz), fd = a.dot(body_F);
+      const e2 = _e2.copy(body_F).addScaledVector(a, -fd); if (e2.lengthSq() < .1) e2.copy(body_U).addScaledVector(a, -a.dot(body_U)); e2.normalize();
+      const e1 = _e1.crossVectors(a, e2);
+      const s = va[i3] * k, c1 = va[i3 + 1] * kr, c2 = va[i3 + 2] * kr;
+      const ax = J.x + a.x * s + e1.x * c1 + e2.x * c2, ay = J.y + a.y * s + e1.y * c1 + e2.y * c2, az = J.z + a.z * s + e1.z * c1 + e2.z * c2;
+      const mx = a.x * van[i3] + e1.x * van[i3 + 1] + e2.x * van[i3 + 2], my = a.y * van[i3] + e1.y * van[i3 + 1] + e2.y * van[i3 + 2], mz = a.z * van[i3] + e1.z * van[i3 + 1] + e2.z * van[i3 + 2];
+      px += (ax - px) * w; py += (ay - py) * w; pz += (az - pz) * w; nx += (mx - nx) * w; ny += (my - ny) * w; nz += (mz - nz) * w;
+    }
+    const l = Math.hypot(nx, ny, nz) || 1;
+    tgt[i3] = px; tgt[i3 + 1] = py; tgt[i3 + 2] = pz; nrm[i3] = nx / l; nrm[i3 + 1] = ny / l; nrm[i3 + 2] = nz / l;
+  }
+}
+// secondary motion: the hem and sleeve ends lag and settle like fabric, never more than 3 cm
+function settle() {
+  for (let i = 0; i < NV; i++) {
+    const i3 = i * 3, k = vk[i];
+    if (k > .999) { pos[i3] = prev[i3] = tgt[i3]; pos[i3 + 1] = prev[i3 + 1] = tgt[i3 + 1]; pos[i3 + 2] = prev[i3 + 2] = tgt[i3 + 2]; continue; }
+    for (let d = 0; d < 3; d++) {
+      const j = i3 + d, v = (pos[j] - prev[j]) * .78; prev[j] = pos[j];
+      let p = pos[j] + v; p += (tgt[j] - p) * (.25 + .75 * k);
+      pos[j] = p;
+    }
+    const dx = pos[i3] - tgt[i3], dy = pos[i3 + 1] - tgt[i3 + 1], dz = pos[i3 + 2] - tgt[i3 + 2], dd = Math.hypot(dx, dy, dz);
+    if (dd > .03) { const s = .03 / dd; pos[i3] = tgt[i3] + dx * s; pos[i3 + 1] = tgt[i3 + 1] + dy * s; pos[i3 + 2] = tgt[i3 + 2] + dz * s; }
+  }
+}
+
+/* ---------------- rendering ---------------- */
+const canvas = $('gl'), frame = $('frame'), vid = $('vid');
+const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .55;
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -20, 20); cam.position.z = 5;
+const hemi = new THREE.HemisphereLight(0xffffff, 0x505050, .7); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffffff, 1.8); key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0004; key.shadow.normalBias = .012;
+Object.assign(key.shadow.camera, { left: -.8, right: .8, top: .8, bottom: -.8, near: .1, far: 8 });
+scene.add(key, key.target);
+const fill = new THREE.DirectionalLight(0xdfe8ff, .5); scene.add(fill, fill.target);
+
+const skinMat = new THREE.MeshStandardMaterial({ color: 0xd8d2ca, roughness: .5 });
+const occMat = new THREE.MeshBasicMaterial({ colorWrite: false });
+const cylI = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 18, 1, true), skinMat, 9);
+const sphI = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 20, 14), skinMat, 13);
+const TR = 20, TA = 36, torsoGeo = new THREE.BufferGeometry();
+{ const idx = []; for (let r = 0; r < TR - 1; r++) for (let c = 0; c < TA; c++) { const a = r * (TA + 1) + c, b = a + 1, d = a + TA + 1, f = d + 1; idx.push(a, d, b, b, d, f); }
+  torsoGeo.setIndex(idx); torsoGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TR * (TA + 1) * 3), 3)); }
+const torso = new THREE.Mesh(torsoGeo, skinMat);
+for (const m of [cylI, sphI, torso]) { m.castShadow = m.receiveShadow = true; m.renderOrder = -1; m.frustumCulled = false; scene.add(m); }
+const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), Y = V(0, 1, 0), sv = V(), tp = V();
+let showBody = true;
+// over live video a limb only hides the shirt when the camera really sees it (close up, off-screen arms are guesses)
+const CAPSEEN = [[13, 15], [14, 16], [23, 25], [24, 26], [25, 27], [26, 28], [0], [11, 13], [12, 14]];
+const SPHSEEN = [[0], [13, 15, 17, 19], [14, 16, 18, 20], [13, 15], [14, 16], [-1], [-1], [25], [26], [27], [28], [11], [12]];   // -1: never over video (elbows hang beside the body)
+function updateBodyMeshes(B) {
+  const sh = showBody ? 1 : .93, off = showBody ? V() : B.back;
+  // live video: the upper arms live inside the sleeves, so only forearms, hands, legs and head hide the shirt
+  B.caps.forEach(([a, b, r], k) => { const d = b.clone().sub(a), L = d.length() || 1e-3; qq.setFromUnitVectors(Y, d.normalize()); sv.set(r * sh, L, r * sh); if (!showBody && (k >= 7 || (B.seen && !CAPSEEN[k].every(i => B.seen[i])))) sv.set(0, 0, 0); cylI.setMatrixAt(k, m4.compose(mid(a, b).add(off), qq, sv)); });
+  B.sph.forEach(([c, r], k) => { sv.setScalar(!showBody && (k >= 11 || (B.seen && !SPHSEEN[k].every(i => B.seen[i]))) ? 0 : r * sh); sphI.setMatrixAt(k, m4.compose(c.clone().add(off), qq.identity(), sv)); });
+  cylI.instanceMatrix.needsUpdate = sphI.instanceMatrix.needsUpdate = true;
+  const pa = torsoGeo.attributes.position.array, ts = showBody ? 1 : .9;
+  for (let r = 0; r < TR; r++) {
+    let h, scl = 1;
+    if (r < 4) { const ph = (4 - r) / 4 * Math.PI / 2; h = -.02 - Math.sin(ph) * .12; scl = Math.cos(ph) * .9 + .1; }
+    else if (r > 15) { const ph = (r - 15) / 4 * Math.PI / 2; h = 1.08 + Math.sin(ph) * .14; scl = Math.cos(ph); }
+    else h = -.02 + (r - 4) / 11 * 1.1;
+    const w = bodyW(B.C, clamp(h, -.02, 1.08)) * scl * ts, d = bodyD(B.C, clamp(h, 0, 1.08)) * scl * ts;
+    for (let c = 0; c <= TA; c++) { surf(B, h, c / TA * Math.PI * 2, w, d, tp); pa.set([tp.x, tp.y, tp.z], (r * (TA + 1) + c) * 3); }
+  }
+  torsoGeo.attributes.position.needsUpdate = true; torsoGeo.computeVertexNormals();
+}
+function setBodyVisible(v) { showBody = v; for (const m of [cylI, sphI, torso]) m.material = v ? skinMat : occMat; }
+
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [7, 8], [0, 7], [0, 8]];
+const boneGeo = new THREE.BufferGeometry(); boneGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(BONES.length * 6), 3));
+const bones = new THREE.LineSegments(boneGeo, new THREE.LineBasicMaterial({ color: 0x14b8a6, depthTest: false })); bones.renderOrder = 10; bones.frustumCulled = false; scene.add(bones);
+
+// shirt mesh with your textures
+const texLoad = src => { const t = new THREE.Texture(); const im = new Image(); im.onload = () => { t.image = im; t.needsUpdate = true; }; im.src = src; t.anisotropy = 8; return t; };
+const diffuse = texLoad(SHIRT.diffuse); diffuse.colorSpace = THREE.SRGBColorSpace;
+const bump = texLoad(SHIRT.bump);
+
+// soft folds baked as a normal map in the pattern's UV space (panels are laid out upright, so v runs top to bottom)
+const folds = (() => {
+  const n = 512, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'), img = x.createImageData(n, n), d = img.data, h = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const u = i / n, v = j / n, w = .5 + .5 * Math.sin(u * 17 + Math.sin(v * 9) * 2) * Math.sin(v * 5 + u * 3);
+    h[j * n + i] = w * Math.sin(v * 95 + Math.sin(u * 23) * 2.2 + Math.sin(u * 7) * 3) * .6 + .35 * Math.sin(u * 60 + v * 25 + Math.sin(v * 13) * 2) * Math.sin(v * 7 - u * 4) + .25 * Math.sin(u * 31 - v * 44);
+  }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const dx = (h[j * n + (i + 1) % n] - h[j * n + (i - 1 + n) % n]) * 2.5, dy = (h[((j + 1) % n) * n + i] - h[((j - 1 + n) % n) * n + i]) * 2.5, l = Math.hypot(dx, dy, 1), o = (j * n + i) * 4;
+    d[o] = (-dx / l * .5 + .5) * 255; d[o + 1] = (dy / l * .5 + .5) * 255; d[o + 2] = (1 / l * .5 + .5) * 255; d[o + 3] = 255;
+  }
+  x.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+})();
+const shirtMat = new THREE.MeshPhysicalMaterial({ normalMap: folds, normalScale: new THREE.Vector2(.55, .55), map: diffuse, bumpMap: bump, bumpScale: 1.2, roughness: .86, sheen: .45, sheenRoughness: .6, sheenColor: new THREE.Color(.3, .3, .32), side: THREE.DoubleSide });
+const backShade = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif(!gl_FrontFacing) diffuseColor.rgb *= 0.78;'); }; return m; };
+// a live mesh that draws the rig's fitted positions, plus a rest copy in metres for thumbnails and the AI reference image
+function garmentMesh(R, RP, RN, uv, idx, groups, mat) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(R.pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(R.nrm, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  for (const g of groups || []) geo.addGroup(g.start, g.count, g.mi);
+  const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.visible = false; scene.add(mesh);
+  const rest = new THREE.BufferGeometry(), rn = new Float32Array(RN.length);
+  for (let i = 0; i < RN.length; i += 3) { const l = Math.hypot(RN[i], RN[i + 1], RN[i + 2]) || 1; rn[i] = RN[i] / l; rn[i + 1] = RN[i + 1] / l; rn[i + 2] = RN[i + 2] / l; }
+  rest.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(RP, v => v / 100), 3)); rest.setAttribute('normal', new THREE.BufferAttribute(rn, 3));
+  rest.setAttribute('uv', geo.attributes.uv); rest.setIndex(geo.index); for (const g of groups || []) rest.addGroup(g.start, g.count, g.mi);
+  return { mesh, rest };
+}
+const shirtParts = garmentMesh(shirtRig, RP0, RN0, Float32Array.from(RUV0, v => v / 65535), RI0, null, backShade(shirtMat));
+const shirt = shirtParts.mesh;
+
+// render a garment flat-on (front view) into a canvas
+function renderGarment(g, size, bg) {
+  const r = new THREE.WebGLRenderer({ alpha: !bg, antialias: true, preserveDrawingBuffer: true }); r.setSize(size, size); r.toneMapping = THREE.ACESFilmicToneMapping; if (bg) r.setClearColor(bg, 1);
+  const sc = new THREE.Scene(); sc.environment = scene.environment; sc.add(new THREE.HemisphereLight(0xffffff, 0x777777, 1.4)); const dl = new THREE.DirectionalLight(0xffffff, 1.3); dl.position.set(.5, 1, 3); sc.add(dl);
+  const m = new THREE.Mesh(g.rest, g.mesh.material); sc.add(m);
+  const bb = new THREE.Box3().setFromObject(m), c = bb.getCenter(V()), sz = bb.getSize(V()), h = Math.max(sz.x, sz.y) * .56;
+  const oc = new THREE.OrthographicCamera(c.x - h, c.x + h, c.y + h, c.y - h, -10, 10); oc.position.set(c.x, c.y, 5);
+  r.render(sc, oc); const cv = document.createElement('canvas'); cv.width = cv.height = size; cv.getContext('2d').drawImage(r.domElement, 0, 0); r.dispose(); r.forceContextLoss(); return cv;
+}
+function makeThumb(g, img) { img.src = renderGarment(g, 128).toDataURL(); }
+
+/* ---------------- layout ---------------- */
+let aspect = 16 / 9;
+function layout() {
+  const stage = $('stage'), ai = $('aiFrame'), st = stage.getBoundingClientRect();
+  stage.classList.toggle('both', S.look === 'both');
+  frame.style.display = S.look === 'ai' ? 'none' : 'block';
+  ai.style.display = S.look === '3d' ? 'none' : 'block';
+  for (const f of [frame, ai]) { f.style.aspectRatio = aspect; f.style.width = f.style.height = ''; f.classList.remove('tall'); }
+  if (S.look === 'both') { const w = Math.min((st.width - 36) / 2, st.height * aspect); for (const f of [frame, ai]) { f.style.width = w + 'px'; f.style.height = w / aspect + 'px'; } }
+  else for (const f of [frame, ai]) f.classList.toggle('tall', st.width / st.height > aspect);
+  const r = frame.getBoundingClientRect(); if (r.width) renderer.setSize(r.width, r.height, false);
+}
+new ResizeObserver(layout).observe($('stage'));
+
+/* ---------------- light estimation from the camera image ---------------- */
+const lc = document.createElement('canvas'); lc.width = 8; lc.height = 6; const lx = lc.getContext('2d', { willReadFrequently: true });
+let lightSide = -.4;
+function estimateLight() {
+  lx.drawImage(vid, 0, 0, 8, 6); const d = lx.getImageData(0, 0, 8, 6).data;
+  let r = 0, g = 0, b = 0, left = 0, right = 0;
+  for (let i = 0; i < d.length; i += 4) { const L = d[i] + d[i + 1] + d[i + 2]; r += d[i]; g += d[i + 1]; b += d[i + 2]; if ((i / 4) % 8 < 4) left += L; else right += L; }
+  const n = d.length / 4, lum = (r + g + b) / n / 765;
+  hemi.color.setRGB(r / n / 255, g / n / 255, b / n / 255).multiplyScalar(1 / Math.max(lum, .15)).lerp(new THREE.Color(1, 1, 1), .6);
+  renderer.toneMappingExposure = clamp(.6 + lum * 1.1, .65, 1.25);
+  lightSide += (clamp((left - right) / (left + right + 1) * 4, -1, 1) - lightSide) * .2;
+}
+
+/* ---------------- calibration from the body silhouette ---------------- */
+let calSamples = [], calStill = 0, prevKey = null;
+function loadCal() { try { const c = JSON.parse(localStorage.getItem('tryon.cal2') || 'null'); if (c && c.sh) CAL = { ...c, measured: true }; } catch { } }
+function saveCal() { try { localStorage.setItem('tryon.cal2', JSON.stringify(CAL)); } catch { } }
+function showCal() {
+  const C = CAL && CAL.measured ? CAL : null;
+  $('meas').innerHTML = C ? ['Shoulders', 'Chest', 'Waist', 'Hips'].map((n, i) => `${n} <b>${Math.round([C.sh, C.chest, C.waist, C.hip][i] * 200)} cm</b>`).join(' · ') + ' (width seen from the front)' : 'Not measured yet';
+}
+function measureFrame(mask, W, H, B, s, onlySh) {
+  const out = {}, toPix = p => [(1 - (p.x * s / aspect + .5)) * W, (.5 - p.y * s) * H];
+  for (const [k, h] of [['sh', .07], ['chest', .3], ['waist', .62], ['hip', 1]]) {
+    if ((!B.hipsSeen && h > .5) || (onlySh && k !== 'sh')) continue;
+    frameAt(B, h);
+    const c = toPix(_o), c2 = toPix(_o.clone().addScaledVector(_r, .1));
+    let dx = c2[0] - c[0], dy = c2[1] - c[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    const at = (x, y) => { x |= 0; y |= 0; return x >= 0 && y >= 0 && x < W && y < H ? mask[y * W + x] : -1; };
+    if (at(c[0], c[1]) < .5) continue;
+    const maxPx = .45 * s * H, ext = [];
+    for (const sg of [1, -1]) { let t = 0; for (; t < maxPx; t++) if (at(c[0] + dx * t * sg, c[1] + dy * t * sg) < .5) break; ext.push(t); }
+    if (ext[0] >= maxPx || ext[1] >= maxPx) continue;
+    out[k] = (ext[0] + ext[1]) / 2 / (s * H);
+  }
+  return out;
+}
+const median = a => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+function finishCal(B) {
+  const get = k => { const v = calSamples.map(x => x[k]).filter(Number.isFinite); return v.length >= 5 ? median(v) : null; };
+  const d = defaultCal(B.shW);
+  let sh = get('sh') ?? d.sh, chest = get('chest') ?? d.chest, waist = get('waist') ?? d.waist, hip = get('hip') ?? d.hip;
+  sh = clamp(sh, .17, .3);
+  if (chest > sh * .86) chest = sh * .76;            // arms were touching the sides: use a typical ratio
+  chest = clamp(chest, .13, .26); waist = clamp(Math.min(waist, chest * 1.1), .11, .28); hip = clamp(hip, .14, .28);
+  CAL = { sh, chest, waist, hip, measured: true }; saveCal(); showCal(); msg('');
+}
+function calibrationStep(B, mask, s, dt) {
+  const keyPts = [11, 12, 23, 24].map(i => B.P[i].clone());
+  let speed = 0; if (prevKey) keyPts.forEach((p, k) => speed += p.distanceTo(prevKey[k]) / dt / 4); prevKey = keyPts;
+  calStill = speed < .12 ? calStill + dt : 0;
+  if (Math.abs(B.Rs.z) > .35) return msg('Face the camera so I can measure you', calSamples.length / 20);
+  if (calStill < .4) return msg('Hold still, arms a little away from your sides', calSamples.length / 20);
+  if (mask) calSamples.push(measureFrame(mask, mask.W, mask.H, B, s));
+  msg('Measuring you…', calSamples.length / 20);
+  if (calSamples.length >= 20) finishCal(B);
+}
+
+/* ---------------- MediaPipe ---------------- */
+let landmarker = null, loading = null;
+async function loadTracker() {
+  if (landmarker) return landmarker;
+  if (loading) return loading;
+  loading = (async () => {
+    msg('Loading the body tracker…');
+    const { FilesetResolver, PoseLandmarker } = await import(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/vision_bundle.mjs`);
+    let local = false;
+    try { local = location.protocol.startsWith('http') && (await fetch('./mp/pose_landmarker_full.task', { method: 'HEAD' })).ok; } catch { }
+    const wasm = local ? new URL('./mp', location.href).href : `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}/wasm`;
+    const model = v => local ? `./mp/pose_landmarker_${v}.task` : `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${v}/float16/latest/pose_landmarker_${v}.task`;
+    const fs = await FilesetResolver.forVisionTasks(wasm);
+    const opts = (v, d) => ({ baseOptions: { modelAssetPath: model(v), delegate: d }, runningMode: 'VIDEO', numPoses: 1, outputSegmentationMasks: true, minPoseDetectionConfidence: .6, minPosePresenceConfidence: .6, minTrackingConfidence: .6 });
+    try { landmarker = await PoseLandmarker.createFromOptions(fs, opts('full', 'GPU')); }
+    catch { landmarker = await PoseLandmarker.createFromOptions(fs, opts('lite', 'CPU')); }
+    msg('');
+    return landmarker;
+  })();
+  try { return await loading; } catch (e) { loading = null; throw e; }
+}
+let msgUntil = 0;
+function msg(t, prog) {
+  $('msgT').textContent = t; $('msg').style.display = t ? 'block' : 'none';
+  $('bar').style.display = prog === undefined ? 'none' : 'block'; if (prog !== undefined) $('bar').firstChild.style.width = `${Math.round(prog * 100)}%`;
+}
+async function startCamera() {
+  stopVideo();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' }, audio: false });
+    vid.srcObject = stream; await vid.play(); await useVideo('camera');
+  } catch (e) {
+    console.warn(e); setMode('mannequin');
+    msg('The camera is blocked here. Open the page as a file in Chrome or Edge to use your camera.'); msgUntil = performance.now() + 6000;
+  }
+}
+async function startFile(file) { stopVideo(); vid.src = URL.createObjectURL(file); await vid.play(); await useVideo('video'); }
+async function useVideo(mode) {
+  S.mode = mode; syncUI(); vid.style.display = 'block'; aspect = vid.videoWidth / vid.videoHeight || 16 / 9; layout();
+  setBodyVisible(false); resetFilters(); body = null; liveSh = []; liveShV = 0; CAL = null; loadCal(); calSamples = []; calStill = 0; showCal();
+  try { await loadTracker(); } catch (e) { console.error(e); setMode('mannequin'); msg('The body tracker could not load here. Open the page as a file in Chrome or Edge.'); msgUntil = performance.now() + 6000; }
+}
+function stopVideo() { stopAI(); const s = vid.srcObject; if (s) s.getTracks().forEach(t => t.stop()); vid.srcObject = null; if (vid.src) { URL.revokeObjectURL(vid.src); vid.removeAttribute('src'); vid.load(); } }
+function setMode(m) { stopVideo(); S.mode = m; vid.style.display = 'none'; aspect = 16 / 9; layout(); setBodyVisible(true); body = null; msg(''); syncUI(); }
+
+/* ---------------- main loop ---------------- */
+let maskN = 0, body = null, sNow = .4, last = performance.now(), lastSeen = 0, lastVT = -1, frames = 0, fpsT = 0, lightN = 0, trackMs = 0, poseDt = 1 / 30, lastPoseT = 0, fitMs = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  last = now;
+  let pose = null, mask = null;
+  if (S.mode === 'mannequin') { pose = mannequinPose(now / 1000); pose.C = CAL_MANNEQUIN; }
+  else if (landmarker && vid.readyState >= 2 && vid.currentTime !== lastVT) {
+    lastVT = vid.currentTime;
+    const t0 = performance.now(), r = landmarker.detectForVideo(vid, now); trackMs += (performance.now() - t0 - trackMs) * .1;
+    poseDt = clamp((now - lastPoseT) / 1000, 1 / 120, .2); lastPoseT = now;
+    if (r.landmarks?.length) {
+      pose = fromMediaPipe(r.landmarks[0], r.worldLandmarks[0], aspect, poseDt);
+      const mk = r.segmentationMasks?.[0];
+      if (mk && (!(CAL && CAL.measured) || ++maskN % 4 === 0)) { mask = mk.getAsFloat32Array(); mask.W = mk.width; mask.H = mk.height; }
+    }
+    r.segmentationMasks?.forEach(m => m.close());
+    if (++lightN % 10 === 0) estimateLight();
+  }
+  if (pose) {
+    const B = buildBody(pose.P, pose.C || currentCal(pose.P), pose.vis, pose.nose); B.seen = pose.seen; sNow = pose.s;
+    if (mask && body && S.mode !== 'mannequin') liveShoulder(mask, body, sNow);
+    const lost = now - lastSeen > 600; lastSeen = now;
+    const t0 = performance.now(); fitShirt(B); fitMs += (performance.now() - t0 - fitMs) * .1;
+    if (!body || lost || rigReset) { pos.set(tgt); prev.set(tgt); rigReset = false; }
+    body = B;
+    if (S.mode !== 'mannequin' && !(CAL && CAL.measured)) calibrationStep(B, mask, sNow, poseDt);
+    updateBodyMeshes(B);
+    const ba = boneGeo.attributes.position.array; BONES.forEach(([a, b], k) => ba.set([B.P[a].x, B.P[a].y, 1, B.P[b].x, B.P[b].y, 1], k * 6)); boneGeo.attributes.position.needsUpdate = true;
+    $('hDist').textContent = `≈ ${(1 / (2 * sNow * Math.tan(VFOV / 2))).toFixed(1)} m away`;
+    $('hStatus').textContent = S.mode === 'mannequin' ? 'Mannequin' : (CAL && CAL.measured ? 'Tracking you' : 'Measuring');
+  } else if (S.mode !== 'mannequin' && now - lastSeen > 600) {
+    $('hStatus').textContent = landmarker ? 'Step into view' : 'Loading';
+    if (landmarker && !(CAL && CAL.measured)) msg('Step back until your shoulders and hips are in view');
+  }
+  if (msgUntil && now > msgUntil) { msgUntil = 0; msg(''); }
+  const visible = !!body && now - lastSeen < 600;
+  const gm = GARMENTS.find(g => g.id === S.garment && g.rig);
+  for (const g of GARMENTS) if (g.mesh) g.mesh.visible = false;
+  bones.visible = visible && S.bones;
+  if (gm && visible && S.wear) { gm.mesh.visible = true; settle(); gm.mesh.geometry.attributes.position.needsUpdate = gm.mesh.geometry.attributes.normal.needsUpdate = true; }
+  const hw = aspect / 2 / sNow, hh = .5 / sNow;
+  Object.assign(cam, { left: -hw, right: hw, top: hh, bottom: -hh }); cam.updateProjectionMatrix();
+  if (body) {
+    key.target.position.copy(body.neck); key.position.copy(body.neck).add(V(lightSide * 1.5, 1.8, 2.6));
+    fill.target.position.copy(body.neck); fill.position.copy(body.neck).add(V(-lightSide * 2 - .5, .6, 2));
+  }
+  renderer.render(scene, cam);
+  frames++; if (now - fpsT > 500) { $('hFps').textContent = `${Math.round(frames * 1000 / (now - fpsT))} fps`; frames = 0; fpsT = now; $('hTrack').textContent = S.mode === 'mannequin' ? `fit ${fitMs.toFixed(1)} ms` : `tracker ${trackMs.toFixed(0)} ms · fit ${fitMs.toFixed(1)} ms`; }
+}
+
+/* ---------------- AI realistic mode: live video try-on model ---------------- */
+// Decart Lucy VTON redraws the camera feed with the person wearing the garment (diffusion video model, ~30 fps, cloud GPU).
+// The key never has to be in the page: run server.mjs, which mints a short-lived token per session.
+const GARMENTS = [{ id: 'shirt', name: 'Striped T-shirt', blob: null, rig: shirtRig, mesh: shirt, rest: shirtParts.rest, prompt: 'Substitute the top with a navy and white wide horizontal striped rugby polo shirt with short sleeves, a navy collar and a navy button placket, soft cotton jersey' }];
+let aiSdk = null, aiRT = null, aiOn = false, aiT0 = 0, aiSpent = 0, aiTimer = 0;
+const aiState = t => { $('aiState').textContent = t; $('aiState').style.display = t ? 'grid' : 'none'; };
+async function loadSdk() {
+  if (aiSdk) return aiSdk;
+  try { aiSdk = await import('./decart-sdk.js'); } catch { aiSdk = await import('https://cdn.jsdelivr.net/npm/@decartai/sdk@0.3.0/+esm'); }
+  return aiSdk;
+}
+let serverToken = null;
+async function apiKey() {
+  if (serverToken !== false) {
+    try { const r = await fetch('/api/token', { method: 'POST' }); if (r.ok) { serverToken = true; return (await r.json()).apiKey; } } catch { }
+    serverToken = false;
+  }
+  const k = $('aiKey').value.trim();
+  if (!k) throw new Error('NO_KEY');
+  return k;
+}
+function garmentImage(g) {
+  if (g.blob) return Promise.resolve(g.blob);
+  // render the 3D garment flat-on, on white, as the reference image for the model
+  return new Promise(res => renderGarment(g, 768, 0xffffff).toBlob(b => { g.blob = b; res(b); }, 'image/png'));
+}
+async function startAI() {
+  if (aiOn) return;
+  if (S.mode === 'mannequin') { aiState('AI realistic needs a real person: press Camera or Video clip first.'); return; }
+  const stream = S.mode === 'camera' ? vid.srcObject : (vid.captureStream?.() || vid.mozCaptureStream?.());
+  if (!stream) { aiState('This browser cannot stream that video to the AI model.'); return; }
+  aiOn = true; aiState('Connecting to the AI try-on model…');
+  try {
+    const { createDecartClient, models } = await loadSdk();
+    const g = GARMENTS.find(x => x.id === S.garment) || GARMENTS[0];
+    const image = await garmentImage(g);
+    const model = models.realtime('lucy-vton-latest');
+    const client = createDecartClient({ apiKeyProvider: apiKey });
+    const videoOnly = new MediaStream(stream.getVideoTracks());
+    aiRT = await client.realtime.connect(videoOnly, {
+      model, retries: 1,
+      onRemoteStream: rs => { $('aiVid').srcObject = rs; $('aiVid').play().catch(() => { }); aiState(''); },
+      onQueuePosition: q => aiState(`Waiting for a GPU… place ${q?.position ?? ''}`),
+      onCapacityWait: ({ retryAfterMs }) => aiState(`Model busy, retrying in ${Math.round(retryAfterMs / 1000)} s`),
+      initialState: { prompt: { text: $('aiPrompt').value.trim() || g.prompt, enhance: false }, image },
+    });
+    aiRT.on('error', e => { console.warn(e); });
+    aiRT.on('sessionEnded', ({ reason }) => { stopAI(); aiState(`AI session ended (${reason}).`); });
+    aiT0 = performance.now(); clearInterval(aiTimer);
+    aiTimer = setInterval(() => { $('aiCost').textContent = `Running ${Math.round((performance.now() - aiT0) / 1000)} s · about $${(aiSpent + (performance.now() - aiT0) / 1000 * .02).toFixed(2)} this visit`; }, 500);
+  } catch (e) {
+    console.error(e); aiOn = false; aiRT = null;
+    aiState(e.message === 'NO_KEY' ? 'Paste your Decart API key in the panel, or start the page with server.mjs.' : `Could not start the AI model: ${String(e.message || e).slice(0, 160)}`);
+  }
+}
+function stopAI() {
+  if (aiRT) { try { aiRT.disconnect(); } catch { } }
+  if (aiOn && aiT0) aiSpent += (performance.now() - aiT0) / 1000 * .02;
+  aiRT = null; aiOn = false; aiT0 = 0; clearInterval(aiTimer); $('aiVid').srcObject = null;
+  $('aiCost').textContent = aiSpent ? `Stopped · about $${aiSpent.toFixed(2)} this visit` : '';
+  aiState('AI try-on is off');
+}
+async function switchGarmentAI() {
+  if (!aiRT) return;
+  const g = GARMENTS.find(x => x.id === S.garment) || GARMENTS[0];
+  try { await aiRT.set({ prompt: $('aiPrompt').value.trim() || g.prompt, image: await garmentImage(g), enhance: false }); } catch (e) { console.warn(e); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopAI(); });   // never bill a hidden tab
+function setLook(v) {
+  S.look = v; $('aiBox').classList.toggle('on', v !== '3d'); syncUI(); layout();
+  if (v === '3d') stopAI();
+}
+function addGarmentPhoto(file) {
+  const id = 'g' + Date.now(), url = URL.createObjectURL(file);
+  GARMENTS.push({ id, name: file.name, blob: file, prompt: 'Substitute the top with the garment shown in the reference image' });
+  const b = document.createElement('button'); b.dataset.g = id; b.setAttribute('aria-label', 'Garment photo'); b.innerHTML = '<img alt="">'; b.firstChild.src = url;
+  $('rail').insertBefore(b, $('gPhoto'));
+  b.onclick = () => pickGarment(id);
+  pickGarment(id);
+}
+function pickGarment(id) {
+  S.garment = id; S.wear = true; const g = GARMENTS.find(x => x.id === id);
+  $('aiPrompt').value = g.prompt;
+  if (g.rig) { if (g.rig !== curRig) useRig(g.rig); } else if (S.look === '3d') setLook('both');
+  $('g3dBox').classList.toggle('on', !!g.user3d); if (g.user3d) $('g3dName').textContent = g.name;
+  syncUI(); switchGarmentAI();
+}
+
+/* ---------------- your own 3D garments ---------------- */
+// Any top modelled on a standing body (T-pose or A-pose): the model is turned upright, scaled to the built-in
+// shirt's proportions, its shoulders and sleeves are found from its shape, and it gets the same rig as your T-shirt.
+let L3 = null;
+async function loaders() {
+  if (L3) return L3;
+  const [gl, fbx, obj, mtl, draco, tga, ff, mo] = await Promise.all(['loaders/GLTFLoader.js', 'loaders/FBXLoader.js', 'loaders/OBJLoader.js', 'loaders/MTLLoader.js', 'loaders/DRACOLoader.js', 'loaders/TGALoader.js', 'libs/fflate.module.js', 'libs/meshopt_decoder.module.js'].map(f => import('three/addons/' + f)));
+  return L3 = { GLTFLoader: gl.GLTFLoader, FBXLoader: fbx.FBXLoader, OBJLoader: obj.OBJLoader, MTLLoader: mtl.MTLLoader, DRACOLoader: draco.DRACOLoader, TGALoader: tga.TGALoader, unzip: ff.unzipSync, MeshoptDecoder: mo.MeshoptDecoder };
+}
+const MODEL_EXT = ['glb', 'gltf', 'fbx', 'obj'];
+const extOf = n => String(n).toLowerCase().split(/[?#]/)[0].split('.').pop();
+const baseName = u => { let s = String(u).split(/[?#]/)[0]; try { s = decodeURIComponent(s); } catch { } return s.split(/[\\/]/).pop().toLowerCase(); };
+async function expandFiles(files) {
+  const out = [];
+  for (const f of files) {
+    if (extOf(f.name) === 'zip') {
+      const { unzip } = await loaders(), z = unzip(new Uint8Array(await f.arrayBuffer()));
+      for (const [n, d] of Object.entries(z)) if (d.length && !n.endsWith('/') && !n.includes('__MACOSX')) out.push({ name: n.split('/').pop(), blob: new Blob([d]) });
+    } else out.push({ name: f.name, blob: f });
+  }
+  return out;
+}
+async function loadModel(files) {
+  const L = await loaders(), ex = await expandFiles(files), urls = {};
+  const main = ex.filter(f => MODEL_EXT.includes(extOf(f.name))).sort((a, b) => MODEL_EXT.indexOf(extOf(a.name)) - MODEL_EXT.indexOf(extOf(b.name)))[0];
+  if (!main) throw new Error('No 3D model in those files. Use GLB, GLTF, FBX or OBJ, or a .zip with one inside.');
+  for (const f of ex) urls[f.name.toLowerCase()] = URL.createObjectURL(f.blob);
+  const mgr = new THREE.LoadingManager(); mgr.setURLModifier(u => urls[baseName(u)] || u);
+  mgr.addHandler(/\.tga$/i, new L.TGALoader(mgr));
+  const url = urls[main.name.toLowerCase()], e = extOf(main.name);
+  let root;
+  if (e === 'glb' || e === 'gltf') {
+    const gl = new L.GLTFLoader(mgr), dr = new L.DRACOLoader(); dr.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/'); gl.setDRACOLoader(dr); gl.setMeshoptDecoder(L.MeshoptDecoder);
+    root = (await gl.loadAsync(url)).scene;
+  } else if (e === 'fbx') root = await new L.FBXLoader(mgr).loadAsync(url);
+  else {
+    const ol = new L.OBJLoader(mgr), m = ex.find(f => extOf(f.name) === 'mtl');
+    if (m) { const mats = await new L.MTLLoader(mgr).loadAsync(urls[m.name.toLowerCase()]); mats.preload(); ol.setMaterials(mats); }
+    root = await ol.loadAsync(url);
+  }
+  return { root, files: ex, name: main.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'My garment' };
+}
+// merge every garment mesh into one buffer (bodies, heads and hands that come with some packs are skipped)
+const NOT_CLOTH = /(^|[^a-z])(body|skin|mannequin|avatar|head|hand|eye|hair|teeth|tongue|shoe|floor|ground|plane)([^a-z]|$)/i;
+function extractMesh(root) {
+  root.updateMatrixWorld(true);
+  const meshes = []; root.traverse(o => { if (o.isMesh && o.geometry?.attributes?.position) meshes.push(o); });
+  const cloth = meshes.filter(o => !NOT_CLOTH.test(o.name || '') && !NOT_CLOTH.test(o.parent?.name || ''));
+  const use = cloth.length ? cloth : meshes;
+  for (const o of use) {
+    // unindexed files (OBJ, some FBX) get one copy of each point per triangle: weld them so the cloth moves as one piece
+    if (!o.geometry.index) { const g0 = o.geometry.clone(); for (const k of Object.keys(g0.attributes)) if (k !== 'position' && k !== 'uv') g0.deleteAttribute(k); const g1 = mergeVertices(g0, 1e-6 * (o.geometry.boundingSphere?.radius || 1)); g1.computeVertexNormals(); g1.groups = o.geometry.groups; o.geometry = g1; }
+  }
+  let nv = 0, ni = 0; for (const o of use) { nv += o.geometry.attributes.position.count; ni += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; }
+  const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), UV = new Float32Array(nv * 2), I = new Uint32Array(ni), groups = [], mats = [];
+  let o0 = 0, i0 = 0, hasN = true; const v = V(), nm = new THREE.Matrix3();
+  for (const o of use) {
+    const g = o.geometry, pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv, n = pa.count;
+    nm.getNormalMatrix(o.matrixWorld); if (!na) hasN = false;
+    for (let i = 0; i < n; i++) {
+      v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); P[(o0 + i) * 3] = v.x; P[(o0 + i) * 3 + 1] = v.y; P[(o0 + i) * 3 + 2] = v.z;
+      if (na) { v.fromBufferAttribute(na, i).applyMatrix3(nm).normalize(); N[(o0 + i) * 3] = v.x; N[(o0 + i) * 3 + 1] = v.y; N[(o0 + i) * 3 + 2] = v.z; }
+      if (ua) { UV[(o0 + i) * 2] = ua.getX(i); UV[(o0 + i) * 2 + 1] = ua.getY(i); }
+    }
+    const ix = g.index ? g.index.array : null, cnt = ix ? ix.length : n, ml = Array.isArray(o.material) ? o.material : [o.material], mb = mats.length;
+    mats.push(...ml);
+    const gs = Array.isArray(o.material) && g.groups.length ? g.groups : [{ start: 0, count: cnt, materialIndex: 0 }];
+    for (const gr of gs) {
+      const st = i0, end = Math.min(cnt, gr.start + gr.count);
+      for (let k = gr.start; k < end; k++) I[i0++] = (ix ? ix[k] : k) + o0;
+      groups.push({ start: st, count: i0 - st, mi: mb + Math.min(gr.materialIndex || 0, ml.length - 1) });
+    }
+    o0 += n;
+  }
+  const raw = { P, N, UV, I: I.subarray(0, i0), groups, mats };
+  if (!hasN) { const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(P, 3)); tg.setIndex(new THREE.BufferAttribute(raw.I, 1)); tg.computeVertexNormals(); raw.N = tg.attributes.normal.array; }
+  return raw;
+}
+function garmentMaterial(src) {
+  const m = new THREE.MeshPhysicalMaterial({ roughness: .85, sheen: .4, sheenRoughness: .6, sheenColor: new THREE.Color(.3, .3, .32), side: THREE.DoubleSide });
+  if (src) {
+    if (src.map) { m.map = src.map; m.map.colorSpace = THREE.SRGBColorSpace; m.map.anisotropy = 8; }
+    if (src.color) { m.color.copy(src.color); if (!src.map && m.color.r + m.color.g + m.color.b < .06) m.color.set(0x8a8a8a); }
+    if (src.normalMap) { m.normalMap = src.normalMap; if (src.normalScale) m.normalScale.copy(src.normalScale); }
+    if (src.bumpMap) { m.bumpMap = src.bumpMap; m.bumpScale = 1; }
+    if (src.roughnessMap) m.roughnessMap = src.roughnessMap;
+    if (src.alphaMap) m.alphaMap = src.alphaMap;
+    if (src.alphaMap || (src.transparent && src.map)) m.alphaTest = .5;
+    if (src.isMeshStandardMaterial) m.roughness = Math.max(.55, src.roughness ?? .85);
+  }
+  if (!m.normalMap && !m.bumpMap) { m.normalMap = folds; m.normalScale.set(.3, .3); }
+  return backShade(m);
+}
+// the torso is the unbroken run of cloth around the middle of a horizontal slice; sleeves beside it leave a gap
+function centralRun(xs, bin) {
+  if (!xs.length) return null;
+  const s = Float32Array.from(xs).sort(), med = s[s.length >> 1];
+  let lo = s.length >> 1, hi = lo;
+  while (lo > 0 && s[lo] - s[lo - 1] < bin) lo--;
+  while (hi < s.length - 1 && s[hi + 1] - s[hi] < bin) hi++;
+  return { a: s[lo], b: s[hi], med };
+}
+const HEM_W = 19.2;   // half-width of the built-in shirt at the hem, in cm; every garment is brought to this scale
+function rigGarment(raw, adj) {
+  const n = raw.P.length / 3, P = new Float32Array(raw.P), N = new Float32Array(raw.N);
+  const each = f => { for (let i = 0; i < n * 3; i += 3) { f(P, i); f(N, i); } };
+  const bounds = () => { const b = new THREE.Box3(); for (let i = 0; i < n * 3; i += 3) b.expandByPoint(v0.set(P[i], P[i + 1], P[i + 2])); return { b, s: b.getSize(V()) }; };
+  const v0 = V(); let { b, s } = bounds();
+  // z-up files: the garment is deeper than it is tall
+  if (s.z > s.y * 1.1) { each((A, i) => { const y = A[i + 1]; A[i + 1] = A[i + 2]; A[i + 2] = -y; }); ({ b, s } = bounds()); }
+  const slice = (y0, y1, out = []) => { for (let i = 0; i < n * 3; i += 3) if (P[i + 1] >= y0 && P[i + 1] <= y1) out.push(P[i]); return out; };
+  const halfW = xs => { const r = centralRun(xs, s.x / 60); return r ? (r.b - r.a) / 2 : 0; };
+  // the neck opening is narrower than the hem; if the top end is the wider one the model is upside down
+  const wt = halfW(slice(b.max.y - s.y * .04, b.max.y)), wb = halfW(slice(b.min.y, b.min.y + s.y * .04));
+  const rot180 = (A, i) => { A[i] = -A[i]; A[i + 1] = -A[i + 1]; };
+  if (wt > wb * 1.15) each(rot180);
+  if (adj.flip) each(rot180);
+  if (adj.turn) each((A, i) => { A[i] = -A[i]; A[i + 2] = -A[i + 2]; });
+  ({ b, s } = bounds());
+  // scale and centre from the hem
+  const hem = centralRun(slice(b.min.y, b.min.y + s.y * .15), s.x / 60), cx = (hem.a + hem.b) / 2, k = HEM_W / Math.max(1e-6, (hem.b - hem.a) / 2);
+  for (let i = 0; i < n * 3; i += 3) { P[i] = (P[i] - cx) * k; P[i + 1] *= k; P[i + 2] *= k; }
+  ({ b, s } = bounds());
+  // widest torso below the arms, measured on the lower half
+  let Tmax = HEM_W;
+  for (let y = b.min.y; y < b.min.y + s.y * .45; y += 1) { const r = centralRun(slice(y, y + 1), 1.2); if (r) Tmax = Math.max(Tmax, Math.max(-r.a, r.b)); }
+  // shoulder line: going down from the top, the first slice that reaches the torso width
+  let yS = b.max.y - s.y * .12;
+  for (let y = b.max.y; y > b.min.y; y -= .5) { const xs = slice(y - .5, y); if (xs.length && Math.max(...xs.map(Math.abs)) >= .9 * HEM_W) { yS = y; break; } }
+  const jy = yS - 4.5, jx = HEM_W * .96;
+  let z0 = 1e9, z1 = -1e9; for (let i = 0; i < n * 3; i += 3) if (P[i + 1] < jy - 10 && P[i + 1] > jy - 25 && Math.abs(P[i]) < 12) { z0 = Math.min(z0, P[i + 2]); z1 = Math.max(z1, P[i + 2]); }
+  const jz = z0 < z1 ? (z0 + z1) / 2 : 0;
+  // sleeve weight: cloth beyond the torso follows the arm, then smoothed across the mesh so the armhole blends
+  const W = new Float32Array(n); for (let i = 0; i < n; i++) W[i] = smooth((Math.abs(P[i * 3]) - (Tmax + 1)) / 4) * smooth((P[i * 3 + 1] - (jy - 60)) / 6);
+  smoothWeights(P, raw.I, W, 6);
+  // sleeve axis: from the middle of the armhole blend to the centre of the far end of each sleeve
+  const axes = [];
+  for (const sg of [-1, 1]) {
+    const side = i => Math.sign(P[i * 3]) === sg, J = V(), c = V(); let m = 0, q = 0;
+    for (let i = 0; i < n; i++) if (side(i) && W[i] > .35 && W[i] < .65) { J.x += P[i * 3]; J.y += P[i * 3 + 1]; J.z += P[i * 3 + 2]; q++; }
+    for (let i = 0; i < n; i++) if (side(i) && W[i] > .9) { c.x += P[i * 3]; c.y += P[i * 3 + 1]; c.z += P[i * 3 + 2]; m++; }
+    if (m < 30 || q < 10) continue;
+    J.multiplyScalar(1 / q); c.multiplyScalar(1 / m);
+    const d0 = c.clone().sub(J).normalize(), pr = [];
+    for (let i = 0; i < n; i++) if (side(i) && W[i] > .9) pr.push((P[i * 3] - J.x) * d0.x + (P[i * 3 + 1] - J.y) * d0.y + (P[i * 3 + 2] - J.z) * d0.z);
+    const th = Float32Array.from(pr).sort()[Math.floor(pr.length * .85)], e = V(); let r = 0;
+    for (let i = 0, j = 0; i < n; i++) if (side(i) && W[i] > .9) { if (pr[j++] >= th) { e.x += P[i * 3]; e.y += P[i * 3 + 1]; e.z += P[i * 3 + 2]; r++; } }
+    const a = e.multiplyScalar(1 / r).sub(J).normalize(); if (sg > 0) a.x = -a.x; axes.push(a);
+  }
+  const arm = axes.length ? axes.reduce((s, a) => s.add(a), V()).normalize() : V(-13.5, -18, 0).normalize();
+  if (arm.x > -.1) arm.x = -.1;   // a sleeve always points outward
+  const Gm = { jy, L: 54, jx, jz, arm: [arm.x * 20, arm.y * 20, arm.z * 20], armhole: [jx + 6, jy - 15, jz] };
+  return { rig: buildRig(P, N, W, Gm), P, N, UV: raw.UV, I: n < 65536 ? Uint16Array.from(raw.I) : raw.I };
+}
+// average weights with mesh neighbours; split seams are joined by position so both sides stay together
+function smoothWeights(P, I, W, iters) {
+  const n = W.length, map = new Map(), cid = new Int32Array(n); let m = 0;
+  for (let i = 0; i < n; i++) { const kq = `${Math.round(P[i * 3] * 4)},${Math.round(P[i * 3 + 1] * 4)},${Math.round(P[i * 3 + 2] * 4)}`; let c = map.get(kq); if (c === undefined) { c = m++; map.set(kq, c); } cid[i] = c; }
+  const deg = new Int32Array(m + 1);
+  for (let t = 0; t < I.length; t += 3) for (let e = 0; e < 3; e++) { deg[cid[I[t + e]]] += 2; }
+  const off = new Int32Array(m + 1); for (let c = 0; c < m; c++) off[c + 1] = off[c] + deg[c];
+  const nb = new Int32Array(off[m]), fill = off.slice(0, m);
+  for (let t = 0; t < I.length; t += 3) for (let e = 0; e < 3; e++) { const a = cid[I[t + e]], b1 = cid[I[t + (e + 1) % 3]], b2 = cid[I[t + (e + 2) % 3]]; nb[fill[a]++] = b1; nb[fill[a]++] = b2; }
+  let w = new Float32Array(m), cnt = new Float32Array(m);
+  for (let i = 0; i < n; i++) { w[cid[i]] += W[i]; cnt[cid[i]]++; }
+  for (let c = 0; c < m; c++) w[c] /= cnt[c] || 1;
+  for (let it = 0; it < iters; it++) {
+    const w2 = new Float32Array(m);
+    for (let c = 0; c < m; c++) { let s = 0; const a = off[c], z = off[c + 1]; for (let j = a; j < z; j++) s += w[nb[j]]; w2[c] = z > a ? .5 * w[c] + .5 * s / (z - a) : w[c]; }
+    w = w2;
+  }
+  for (let i = 0; i < n; i++) W[i] = w[cid[i]];
+}
+function build3D(g) {
+  if (g.mesh) { scene.remove(g.mesh); g.mesh.geometry.dispose(); g.rest.dispose(); }
+  const r = rigGarment(g.raw, g.adj), mat = g.mats.length === 1 ? g.mats[0] : g.mats;
+  const parts = garmentMesh(r.rig, r.P, r.N, r.UV, r.I, g.mats.length > 1 ? g.raw.groups : null, mat);
+  Object.assign(g, { rig: r.rig, mesh: parts.mesh, rest: parts.rest, blob: null });
+  if (S.garment === g.id) useRig(g.rig);
+}
+// saved in this browser (IndexedDB), so added garments come back next time
+let dbP = null;
+const idb = () => dbP ||= new Promise((res, rej) => { const r = indexedDB.open('tryon', 1); r.onupgradeneeded = () => r.result.createObjectStore('garments', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+async function idbDo(mode, f) { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction('garments', mode), q = f(tx.objectStore('garments')); tx.oncomplete = () => res(q?.result); tx.onerror = () => rej(tx.error); }); }
+const g3dState = t => { $('g3dState').textContent = t; };
+async function add3D(files, rec = null, pick = true) {
+  g3dState('Loading your garment…'); if (pick) { msg('Loading your garment…'); msgUntil = performance.now() + 20000; }
+  try {
+    const { root, files: ex, name } = await loadModel(files);
+    const raw = extractMesh(root);
+    if (raw.P.length < 300) throw new Error('That file has no mesh I can use.');
+    const g = { id: rec?.id || 'u' + Date.now().toString(36), name: rec?.name || name, user3d: true, raw, mats: raw.mats.map(garmentMaterial), adj: rec?.adj || { turn: false, flip: false }, prompt: 'Substitute the top with the garment shown in the reference image' };
+    build3D(g); GARMENTS.push(g);
+    const b = document.createElement('button'); b.dataset.g = g.id; b.setAttribute('aria-label', g.name); b.title = g.name; b.innerHTML = '<img alt="">'; g.img = b.firstChild;
+    $('rail').insertBefore(b, $('g3D')); b.onclick = () => pickGarment(g.id);
+    makeThumb(g, g.img); setTimeout(() => { makeThumb(g, g.img); g.blob = null; }, 1500);
+    if (!rec) idbDo('readwrite', st => st.put({ id: g.id, name: g.name, adj: g.adj, files: ex })).catch(e => console.warn('not saved', e));
+    const nv = raw.P.length / 3;
+    g3dState(nv > 150000 ? `${g.name} has ${Math.round(nv / 1000)}k points, which may run slowly. A lighter version of the model will track more smoothly.` : '');
+    if (pick) { pickGarment(g.id); msg(''); }
+    return g;
+  } catch (e) {
+    console.error(e); const t = e?.message?.startsWith('No ') || e?.message?.startsWith('That') ? e.message : 'That garment could not be loaded. GLB works best; for FBX or OBJ add its texture images or a .zip.';
+    g3dState(t); if (pick) { msg(t); msgUntil = performance.now() + 6000; }
+  }
+}
+async function restore3D() {
+  let recs = []; try { recs = await idbDo('readonly', st => st.getAll()) || []; } catch { return; }
+  for (const r of recs) await add3D(r.files.map(f => new File([f.blob], f.name)), r, false);
+  g3dState('');
+}
+function adjust3D(k) {
+  const g = GARMENTS.find(x => x.id === S.garment && x.user3d); if (!g) return;
+  g.adj[k] = !g.adj[k]; build3D(g); makeThumb(g, g.img); switchGarmentAI();
+  idbDo('readwrite', st => { const q = st.get(g.id); q.onsuccess = () => { if (q.result) st.put({ ...q.result, adj: g.adj }); }; }).catch(() => { });
+}
+function remove3D() {
+  const k = GARMENTS.findIndex(x => x.id === S.garment && x.user3d); if (k < 0) return;
+  const g = GARMENTS[k]; scene.remove(g.mesh); g.mesh.geometry.dispose(); g.rest.dispose(); for (const m of g.mats) m.dispose();
+  GARMENTS.splice(k, 1); $('rail').querySelector(`[data-g="${g.id}"]`)?.remove();
+  idbDo('readwrite', st => st.delete(g.id)).catch(() => { });
+  pickGarment('shirt');
+}
+function addFiles(list) {
+  const fs = [...list]; if (!fs.length) return;
+  if (fs.some(f => MODEL_EXT.includes(extOf(f.name)) || extOf(f.name) === 'zip')) add3D(fs);
+  else if (fs[0].type.startsWith('image/')) addGarmentPhoto(fs[0]);
+}
+$('g3D').onclick = () => $('g3dFile').click();
+$('g3dFile').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+$('g3dTurn').onclick = () => adjust3D('turn');
+$('g3dFlip').onclick = () => adjust3D('flip');
+$('g3dDel').onclick = () => remove3D();
+frame.addEventListener('dragover', e => { e.preventDefault(); frame.classList.add('drop'); });
+frame.addEventListener('dragleave', () => frame.classList.remove('drop'));
+frame.addEventListener('drop', e => { e.preventDefault(); frame.classList.remove('drop'); addFiles(e.dataTransfer.files); });
+
+/* ---------------- UI ---------------- */
+const groups = { gMode: 'mode', gFit: 'fit', gLook: 'look' };
+function syncUI() { for (const [id, k] of Object.entries(groups)) for (const b of $(id).children) if (b.dataset.v) b.setAttribute('aria-pressed', b.dataset.v === S[k]); $('tBones').setAttribute('aria-pressed', S.bones); $('gShirt').setAttribute('aria-pressed', S.wear && S.garment === 'shirt'); $('gNone').setAttribute('aria-pressed', !S.wear); for (const b of $('rail').querySelectorAll('[data-g]')) b.setAttribute('aria-pressed', S.wear && S.garment === b.dataset.g); }
+$('gMode').addEventListener('click', e => { const v = e.target.dataset?.v; if (!v) return; msg(''); if (v === 'mannequin') setMode('mannequin'); if (v === 'camera') startCamera(); if (v === 'video') $('file').click(); });
+$('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) startFile(f).catch(err => { console.error(err); setMode('mannequin'); msg('That video could not be played.'); msgUntil = performance.now() + 5000; }); e.target.value = ''; });
+$('gFit').addEventListener('click', e => { const v = e.target.dataset?.v; if (v) { S.fit = v; syncUI(); } });
+$('gShirt').onclick = () => pickGarment('shirt');
+$('gPhoto').onclick = () => $('gFile').click();
+$('gFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) addGarmentPhoto(f); e.target.value = ''; });
+$('gLook').addEventListener('click', e => { const v = e.target.dataset?.v; if (v) setLook(v); });
+$('aiStart').onclick = () => startAI();
+$('aiStop').onclick = () => stopAI();
+$('aiPrompt').value = GARMENTS[0].prompt;
+$('gNone').onclick = () => { S.wear = false; syncUI(); if (aiRT) aiRT.set({ prompt: 'Keep the person exactly as they are', enhance: false }).catch(() => { }); };
+$('tBones').onclick = () => { S.bones = !S.bones; syncUI(); };
+$('recal').onclick = () => { CAL = null; calSamples = []; calStill = 0; try { localStorage.removeItem('tryon.cal2'); } catch { } showCal(); if (S.mode === 'mannequin') { msg('Measuring works with the camera or a video clip'); msgUntil = performance.now() + 4000; } };
+
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ fit: S.fit, bones: S.bones }));
+function start(d = {}) {
+  for (const k of ['fit', 'bones']) if (d[k] !== undefined) S[k] = d[k];
+  if (!EASE[S.fit]) S.fit = 'regular';
+  loadCal(); showCal(); setMode('mannequin'); syncUI(); layout();
+  window.__G3 = () => ({ G, NV, garment: S.garment }); window.__tryon = { S, get body() { return body; }, get CAL() { return CAL; }, scene, renderer, pos, tgt, Wg, Dg, Zg, vw };
+  requestAnimationFrame(loop);
+  // thumbnail once the textures have loaded and the shirt has been fitted to the mannequin
+  const wait = () => (diffuse.image && bump.image && body) ? makeThumb(GARMENTS[0], $('thumb')) : setTimeout(wait, 200); wait();
+  restore3D();
+}
+hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>
